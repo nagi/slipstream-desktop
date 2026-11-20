@@ -119,7 +119,13 @@ pub fn keycaps(bindings: &[(Mods, Keysym)]) -> Vec<String> {
                 .iter()
                 .filter_map(|name| name.strip_prefix(prefix)?.parse().ok())
                 // The digits count 1 to 9 and then 0, the tenth, as they sit on the keyboard.
-                .map(|digit| if prefix.is_empty() && digit == 0 { 10 } else { digit })
+                .map(|digit| {
+                    if prefix.is_empty() && digit == 0 {
+                        10
+                    } else {
+                        digit
+                    }
+                })
                 .collect();
             let run = digits.len() == names.len()
                 && digits.len() > 2
@@ -154,8 +160,9 @@ const SWIPE_UP_DOWN: &str = "3 fingers ↑ ↓";
 
 /// The sheet's sections for `bindings`, in `Group::ALL`'s order: each group's bindings merged by
 /// what they do, bullet time's keys after its own binding, and the panels' shared keys last.
-/// `tap` is whether a tapped Super opens the explorer.
-pub fn sections(bindings: &[Binding], tap: bool) -> Vec<Section> {
+/// `tap` is whether a tapped Super opens the explorer. `apps` names each run-or-raise app's
+/// workspace, for its rows.
+pub fn sections(bindings: &[Binding], tap: bool, apps: &[String]) -> Vec<Section> {
     let mut sections: Vec<Section> = Group::ALL
         .iter()
         .map(|group| Section {
@@ -172,7 +179,16 @@ pub fn sections(bindings: &[Binding], tap: bool) -> Vec<Section> {
             continue;
         }
         let group = binding.action.group();
-        let does = binding.action.describe();
+        let app = |index: u8| {
+            apps.get(usize::from(index))
+                .filter(|name| !name.is_empty())
+                .map_or("an app", String::as_str)
+        };
+        let does = match binding.action {
+            keys::Action::RunOrRaise(index) => format!("{}: go there, or start it", app(index)),
+            keys::Action::SendTo(index) => format!("send window to {}", app(index)),
+            action => action.describe().to_string(),
+        };
         let Some(section) = sections.iter_mut().find(|section| section.group == group) else {
             continue;
         };
@@ -180,7 +196,7 @@ pub fn sections(bindings: &[Binding], tap: bool) -> Vec<Section> {
             Some(row) => row.bindings.push((binding.mods, binding.key)),
             None => section.rows.push(Row {
                 keys: Vec::new(),
-                does: does.to_string(),
+                does,
                 bindings: vec![(binding.mods, binding.key)],
             }),
         }
@@ -307,6 +323,8 @@ struct Look {
     moved: Vec<(Mods, Keysym)>,
     /// The key that opens Settings, where keys are changed; empty when it has none.
     settings_key: String,
+    /// The run-or-raise apps' workspaces, which name their rows.
+    apps: Vec<String>,
 }
 
 /// Everything the tour's miniature depends on: the lesson, the moment in its loop and the rain's
@@ -409,6 +427,8 @@ pub struct Listing<'a> {
     pub taps_super: bool,
     pub screens: usize,
     pub own: &'a [OwnKey],
+    /// The run-or-raise apps' workspaces, which name their rows.
+    pub apps: &'a [String],
 }
 
 /// `sections` with the person's own shortcuts at the end of the apps' group, each as "open" and
@@ -589,6 +609,7 @@ impl Sheet {
             taps_super,
             screens,
             own,
+            apps,
         } = listing;
         let (screen, scale, now) = (frame.size, frame.scale, frame.time);
         if !self.open {
@@ -611,6 +632,7 @@ impl Sheet {
             settings_key: keys::binding_for(bindings, Action::Launch(keys::App::Settings))
                 .map(|binding| keys::label(binding.mods, binding.key))
                 .unwrap_or_default(),
+            apps: apps.to_vec(),
         };
         if self.shown.as_ref() != Some(&look) {
             self.painted = match self.tour {
@@ -618,7 +640,7 @@ impl Sheet {
                 None => {
                     let tap = self.names.taps_super();
                     let bindings = for_screens(bindings, screens);
-                    let sections = with_own(sections(&bindings, tap), own);
+                    let sections = with_own(sections(&bindings, tap, &look.apps), own);
                     let sections = filtered(sections, &look.query);
                     paint(&look, &sections)
                 }
@@ -1132,7 +1154,7 @@ mod tests {
     fn every_binding_appears_once_but_the_laptops_own_keys() {
         for style in KeyStyle::ALL {
             let bindings = bindings_for(style);
-            let sections = sections(&bindings, keys::taps_super(style));
+            let sections = sections(&bindings, keys::taps_super(style), &[]);
             for binding in &bindings {
                 let rows = sections
                     .iter()
@@ -1152,7 +1174,7 @@ mod tests {
             assert_eq!(apps, 1, "{style:?}: the explorer's keys share one row");
         }
         let bindings = bindings_for(KeyStyle::Windows);
-        let sections = sections(&bindings, true);
+        let sections = sections(&bindings, true, &[]);
         // And at least one of each, so this is testing something.
         assert!(bindings.iter().any(|b| keys::is_hardware_key(b.key)));
         assert!(bindings.iter().any(|b| !keys::is_hardware_key(b.key)));
@@ -1196,7 +1218,7 @@ mod tests {
     #[test]
     fn other_styles_list_their_own_keys() {
         let row = |style: KeyStyle, does: &str| {
-            sections(&bindings_for(style), keys::taps_super(style))
+            sections(&bindings_for(style), keys::taps_super(style), &[])
                 .iter()
                 .flat_map(|section| &section.rows)
                 .find(|row| row.does == does)
@@ -1243,6 +1265,39 @@ mod tests {
     }
 
     #[test]
+    fn each_run_or_raise_app_has_its_own_rows_by_name() {
+        let settings = slipstream_config::RunOrRaise {
+            app: vec![slipstream_config::RaiseApp {
+                workspace: "Chrome".into(),
+                key: "c".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let bindings = keys::bindings(
+            &settings,
+            bindings_for(KeyStyle::Omarchy),
+            KeyStyle::Omarchy,
+        );
+        let sections = sections(&bindings, false, &["Chrome".to_string()]);
+        let row = |does: &str| {
+            sections
+                .iter()
+                .flat_map(|section| &section.rows)
+                .find(|row| row.does == does)
+                .map(|row| row.keys.clone())
+        };
+        assert_eq!(
+            row("Chrome: go there, or start it"),
+            Some(vec!["Super+Ctrl+Alt+C".to_string()])
+        );
+        assert_eq!(
+            row("send window to Chrome"),
+            Some(vec!["Super+Ctrl+Alt+Shift+C".to_string()])
+        );
+    }
+
+    #[test]
     fn the_tour_starts_by_choosing_whose_keys_to_follow() {
         let mut sheet = Sheet::default();
         sheet.open(0.0);
@@ -1267,7 +1322,7 @@ mod tests {
     fn the_keys_between_screens_show_once_there_is_a_second() {
         let bindings = bindings_for(KeyStyle::Windows);
         let listed = |screens: usize| {
-            sections(&for_screens(&bindings, screens), true)
+            sections(&for_screens(&bindings, screens), true, &[])
                 .iter()
                 .flat_map(|section| &section.rows)
                 .any(|row| row.does == Action::NextScreen.describe())
@@ -1279,7 +1334,7 @@ mod tests {
     #[test]
     fn typing_filters_the_rows() {
         let bindings = bindings_for(KeyStyle::Windows);
-        let found = filtered(sections(&bindings, true), "minim");
+        let found = filtered(sections(&bindings, true, &[]), "minim");
         let rows: Vec<&str> = found
             .iter()
             .flat_map(|section| &section.rows)
@@ -1293,7 +1348,7 @@ mod tests {
                 "minimise"
             ]
         );
-        assert!(filtered(sections(&bindings, true), "nothing like this").is_empty());
+        assert!(filtered(sections(&bindings, true, &[]), "nothing like this").is_empty());
         let mut sheet = Sheet::default();
         sheet.open(0.0);
         sheet.key(Keysym::k, Some('k'), 0.0);

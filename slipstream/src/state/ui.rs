@@ -431,6 +431,11 @@ impl Slipstream {
         self.accent_rgb = settings.borders.accent_rgb();
         self.scope
             .set_colours(self.ring_rgb, self.bullet_rgb, self.accent_rgb);
+        if settings.run_or_raise != self.settings.run_or_raise
+            || settings.keys != self.settings.keys
+        {
+            self.set_run_or_raise(&settings.run_or_raise, &settings.keys);
+        }
         if settings.workspaces != self.settings.workspaces {
             let entries = workspace_entries(&settings);
             self.set_workspaces(&entries, self.screens.len());

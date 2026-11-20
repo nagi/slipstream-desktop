@@ -94,7 +94,7 @@ pub fn rows(keys: &Keys, style: KeyStyle) -> String {
         text.push_str(&fields.join("\t"));
         text.push('\n');
     };
-    for section in sheet::sections(&defaults, tap) {
+    for section in sheet::sections(&defaults, tap, &[]) {
         if section.rows.is_empty() {
             continue;
         }
@@ -719,7 +719,7 @@ mod tests {
         assert!(!rows.contains("bind\tALT\tF4\t"));
         // The shortcut sheet follows too.
         let bindings = changed_keys::in_force(&keys).bindings;
-        let sections = sheet::sections(&bindings, true);
+        let sections = sheet::sections(&bindings, true, &[]);
         let close = sections
             .iter()
             .flat_map(|section| &section.rows)
