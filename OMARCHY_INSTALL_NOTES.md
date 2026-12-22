@@ -44,7 +44,7 @@ which a session can be picked, and logging out doesn't offer one either. Four th
   (`/usr/lib/sddm/sddm.conf.d/default.conf`), so autologin fires when SDDM starts, i.e. at boot.
   After a logout you get the greeter, and therefore the point above.
 
-- **Logout goes back round the same loop.** `omarchy-system-logout` runs `uwsm stop` → SDDM greeter
+- **Logout goes back round the same loop.** `omarchy-system logout` (`omarchy-system-logout` before Omarchy 4.6) runs `uwsm stop` → SDDM greeter
   → the picker-less theme → Omarchy again.
 
 **What the installer says today** (`scripts/install-session --check`, text at
@@ -60,7 +60,29 @@ the Omarchy theme has no list. And setting `Session=slipstream.desktop` by hand 
 the only desktop you can reach without editing a root-owned file again, from a TTY if
 Slipstream won't start.
 
-### What I did to work around it
+### Omarchy 4.6: greetd instead of SDDM
+
+Omarchy 4.6 (December 2026) replaced SDDM with greetd, and the SDDM-based switch below stopped
+working: nothing reads `/etc/sddm.conf.d/autologin.conf` any more. Under greetd:
+
+- Both the automatic login (`[initial_session]` in `/etc/greetd/config.toml`) and the greeter's
+  password login run Omarchy's root-owned `/usr/share/omarchy/default/splash/login-session`, which
+  only starts Hyprland. `omarchy-system-login` writes that config and says not to edit it.
+- greetd runs `[initial_session]` only as greetd starts. A logout gets the password screen, and
+  there's no `Relogin`.
+- `/etc/pam.d/omarchy-login` sets `XDG_SESSION_DESKTOP=Hyprland` for every session, so logind's
+  `Desktop` says Hyprland in Slipstream too.
+
+So the switch now records the choice in `/var/lib/slipstream-switch/session`, a drop-in on
+`greetd.service` starts greetd through `/usr/local/bin/slipstream-greetd` (which copies
+`/etc/greetd/config.toml` to `/run/slipstream-switch/greetd.toml` at each start, with the
+automatic login pointed at `/usr/local/bin/slipstream-login-session`, the dispatcher), and
+`desktop-switch` restarts greetd, which ends the session and logs in automatically again. A
+password login at the greeter is always Omarchy. Slipstream is detected by its compositor running
+(`pgrep -f '/slipstream --session$'`), for both `desktop-switch` and the owe guard. The SDDM
+description below is kept as history.
+
+### What I did to work around it (SDDM, before Omarchy 4.6)
 
 A switch in both directions, with no password, set up by one command (run from Omarchy, after
 `scripts/update-session --no-extras` and `scripts/install-session`):
@@ -75,7 +97,7 @@ extras/omarchy-switch/install              # or --uninstall to take it all out a
 | `/etc/sudoers.d/slipstream-switch` (440) | `NOPASSWD` for exactly those two invocations of that helper, nothing else. Written for whoever runs the installer, and checked with `visudo`. |
 | `/etc/sddm.conf.d/zz-slipstream-switch.conf` | `[Autologin] Relogin=true`, so a logout autologins again into whatever `Session=` now says. Also `[Theme] Current=omarchy-slipstream`. Named `zz-` so it's read after `autologin.conf`, which on a fresh Omarchy also sets a theme. |
 | `/usr/share/sddm/themes/omarchy-slipstream` | Omarchy's login theme with F2 to cycle sessions (`extras/omarchy-switch/login-theme`). Only seen if automatic login is ever turned off. |
-| `~/.local/bin/desktop-switch [omarchy\|slipstream]` | Calls the helper, then ends the desktop the way its own logout does. In Omarchy, `omarchy-system-logout` (closes apps gracefully, then `uwsm stop`). In Slipstream, SIGTERM to the compositor, which shuts down cleanly. On a text console, `systemctl restart sddm` (also allowed by the sudoers rule), since there's no desktop to end. Never `loginctl terminate-session`: that kills SDDM's helper too, whose exit code 1 SDDM reads as a wrong password, so it neither logs back in nor shows a login screen. |
+| `~/.local/bin/desktop-switch [omarchy\|slipstream]` | Calls the helper, then ends the desktop the way its own logout does. In Omarchy, `omarchy-system logout`, or `omarchy-system-logout` before Omarchy 4.6 (closes apps gracefully, then `uwsm stop`). In Slipstream, SIGTERM to the compositor, which shuts down cleanly. On a text console, `systemctl restart sddm` (also allowed by the sudoers rule), since there's no desktop to end. Never `loginctl terminate-session`: that kills SDDM's helper too, whose exit code 1 SDDM reads as a wrong password, so it neither logs back in nor shows a login screen. |
 | Ctrl+Alt+Delete at the end of `~/.config/hypr/bindings.lua` | Omarchy → Slipstream. Unbinds Omarchy's own Ctrl+Alt+Delete (close all windows) first; the logout closes them anyway. Slipstream → Omarchy is the Omarchy plugin (turn it on in Settings › Plugins): its tile in quick settings, or the button on its card. |
 | `~/.local/share/slipstream/plugins/omarchy-switch` | The Omarchy plugin: one button and a quick-settings tile that run `desktop-switch omarchy`. It needs full access, since the switch uses sudo and ends the session. |
 | `~/.local/share/applications/desktop-switch-omarchy.desktop` | "Switch to Omarchy" in Slipstream's app explorer (`OnlyShowIn=Slipstream`), for the way back. |

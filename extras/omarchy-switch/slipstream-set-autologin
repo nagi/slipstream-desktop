@@ -1,18 +1,16 @@
 #!/bin/sh
-# Points SDDM's autologin at Omarchy or Slipstream. Root-owned, and the only thing the sudoers rule
-# in /etc/sudoers.d/slipstream-switch lets you run without a password, so it takes one word and
-# rewrites one line.
+# Records which desktop greetd's automatic login starts next: Omarchy or Slipstream. Root-owned,
+# and one of the few things the sudoers rule in /etc/sudoers.d/slipstream-switch lets you run
+# without a password, so it takes one word and writes one word. slipstream-login-session reads it.
 set -eu
-conf=/etc/sddm.conf.d/autologin.conf
+dir=/var/lib/slipstream-switch
 case ${1:-} in
-    omarchy) session=omarchy.desktop ;;
-    slipstream) session=slipstream.desktop ;;
+    omarchy | slipstream) ;;
     *) echo "usage: slipstream-set-autologin omarchy|slipstream" >&2; exit 2 ;;
 esac
-[ -f "$conf" ] || { echo "slipstream-set-autologin: $conf isn't there" >&2; exit 1; }
-grep -q '^Session=' "$conf" || { echo "slipstream-set-autologin: no Session= line in $conf" >&2; exit 1; }
-tmp=$(mktemp /etc/sddm.conf.d/.autologin.XXXXXX)
-sed "s/^Session=.*/Session=$session/" "$conf" > "$tmp"
+mkdir -p -m 755 "$dir"
+tmp=$(mktemp "$dir/.session.XXXXXX")
+echo "$1" >"$tmp"
 chmod 644 "$tmp"
-mv -f "$tmp" "$conf"
-echo "Autologin now goes to $session"
+mv -f "$tmp" "$dir/session"
+echo "Automatic login now goes to $1"

@@ -1,0 +1,10 @@
+#!/bin/sh
+# The session greetd's automatic login starts, in place of Omarchy's own login-session:
+# Slipstream if that's the last choice slipstream-set-autologin recorded, and otherwise Omarchy,
+# as it would have been. slipstream-greetd puts it in greetd's configuration. Runs as you.
+omarchy=/usr/share/omarchy/default/splash/login-session
+slipstream=/usr/local/bin/slipstream-session
+if [ "$(cat /var/lib/slipstream-switch/session 2>/dev/null)" = slipstream ] && [ -x "$slipstream" ]; then
+    exec "$slipstream"
+fi
+exec "$omarchy"

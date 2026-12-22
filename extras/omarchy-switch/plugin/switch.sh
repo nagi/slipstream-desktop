@@ -8,4 +8,4 @@ if [ "${1:-}" = press ]; then
     [ -x "$switch" ] || switch=desktop-switch
     exec "$switch" omarchy
 fi
-echo '{"lines": ["Log out and straight back in to Omarchy"], "buttons": [{"id": "omarchy", "label": "Switch to Omarchy"}], "tile": {"id": "omarchy", "label": "Omarchy", "icon": "power", "on": false}}'
+echo '{"lines": ["Switch straight to Omarchy"], "buttons": [{"id": "omarchy", "label": "Switch to Omarchy"}], "tile": {"id": "omarchy", "label": "Omarchy", "icon": "power", "on": false}}'

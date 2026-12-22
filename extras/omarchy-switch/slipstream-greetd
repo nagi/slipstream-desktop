@@ -1,0 +1,24 @@
+#!/bin/sh
+# Starts greetd, as greetd.service does, but from a copy of Omarchy's /etc/greetd/config.toml
+# whose automatic login runs slipstream-login-session instead of Omarchy's login-session. The copy
+# is made afresh each time greetd starts, so it follows whatever omarchy-system-login last wrote.
+# Anything unexpected and greetd starts from Omarchy's file untouched: a login screen always beats
+# none. Run by a drop-in on greetd.service, as root.
+src=/etc/greetd/config.toml
+dir=/run/slipstream-switch
+ours=/usr/local/bin/slipstream-login-session
+omarchy=/usr/share/omarchy/default/splash/login-session
+if [ -x "$ours" ] && grep -qF "$omarchy" "$src" 2>/dev/null && mkdir -p "$dir"; then
+    # Only the command under [initial_session], and only if it's Omarchy's.
+    if awk -v omarchy="$omarchy" -v ours="$ours" '
+        /^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section) }
+        section == "[initial_session]" && /^[[:space:]]*command[[:space:]]*=/ && index($0, omarchy) {
+            print "command = \"" ours "\""
+            next
+        }
+        { print }
+    ' "$src" >"$dir/greetd.toml.new" && mv -f "$dir/greetd.toml.new" "$dir/greetd.toml"; then
+        exec greetd --config "$dir/greetd.toml" "$@"
+    fi
+fi
+exec greetd "$@"
