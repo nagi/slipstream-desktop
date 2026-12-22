@@ -39,10 +39,19 @@ if [ "$detached" = no ]; then
     fi
 fi
 # In Omarchy, close the apps gracefully first, as its own logout does, bounded for unresponsive
-# windows. Slipstream shuts down cleanly on the SIGTERM greetd sends its session.
+# windows.
 if [ "$current" = omarchy ] && hyprctl version >/dev/null 2>&1; then
     systemctl --user stop --no-block omarchy-browser-prewarm.service 2>/dev/null || true
     timeout 2s omarchy-hyprland-window-close-all --wait 2>/dev/null || true
+fi
+# Slipstream dies with greetd, before it can take its session target down, and Omarchy's uwsm won't
+# start while graphical-session.target is still up. So that's done here first, as Slipstream's own
+# way out does it; also for a target an earlier Slipstream left behind.
+if systemctl --user is-active --quiet slipstream-session.target; then
+    timeout 10s systemctl --user start --job-mode=replace-irreversibly slipstream-shutdown.target || true
+    systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY SLIPSTREAM_LIVE_SOCKET \
+        XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP DESKTOP_SESSION XCURSOR_THEME \
+        XCURSOR_SIZE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME GTK_USE_PORTAL || true
 fi
 # greetd logs in automatically only as it starts, so a plain logout would stop at the password
 # screen. Restarting it ends this session and starts the automatic login again.

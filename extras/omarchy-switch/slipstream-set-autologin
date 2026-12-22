@@ -13,4 +13,7 @@ tmp=$(mktemp "$dir/.session.XXXXXX")
 echo "$1" >"$tmp"
 chmod 644 "$tmp"
 mv -f "$tmp" "$dir/session"
+# greetd logs in automatically only once per boot, which it tracks with this file. Without it, the
+# restart desktop-switch does next logs straight in rather than stopping at the password screen.
+rm -f /run/greetd.run
 echo "Automatic login now goes to $1"
